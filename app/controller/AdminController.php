@@ -6,7 +6,6 @@ use app\model\AdminModel;
 
 class AdminController
 {
-    const ROL_ADMINISTRADOR = 3;
     const BARRAS_TOP = 10;      // Jugadores en el grafico de aciertos
     const PAISES_TOP = 8;       // Paises que se muestran en el grafico; el resto se agrupa en "Otros"
     const LARGO_ENUNCIADO = 90;
@@ -23,7 +22,7 @@ class AdminController
     // GET /admin/panel
     public function panel()
     {
-        $this->exigirAdministrador();
+        \Acceso::exigirRol(\Acceso::ADMINISTRADOR);
 
         $periodo = AdminModel::periodoValido(\Request::get('periodo'));
         $metricas = $this->model->metricas($periodo);
@@ -120,7 +119,11 @@ class AdminController
             ],
         ];
 
+        $aviso = $_SESSION['aviso_acceso'] ?? null;
+        unset($_SESSION['aviso_acceso']);
+
         $this->render->renderiza('adminPanel', [
+            'aviso' => $aviso,
             'nombreAdmin' => $_SESSION['usuario'] ?? 'Administrador',
             'fechaGeneracion' => date('d/m/Y H:i'),
             'periodoEtiqueta' => AdminModel::PERIODOS[$periodo]['etiqueta'],
@@ -256,13 +259,4 @@ class AdminController
         return number_format((float)$valor, 1, ',', '');
     }
 
-    private function exigirAdministrador(): void
-    {
-        if (!isset($_SESSION['usuario_id'])) {
-            \Redirect::to('/usuario/login');
-        }
-        if ((int)($_SESSION['rol_id'] ?? 0) !== self::ROL_ADMINISTRADOR) {
-            \Redirect::to('/usuario/lobby');
-        }
-    }
 }

@@ -20,20 +20,22 @@ class PartidaController
     // GET /partida/nueva
     public function nueva()
     {
-        $usuarioId = $this->exigirLogin();
+        $usuarioId = \Acceso::exigirJugador();
         $this->ignorarPrecarga();
+
+        // Cierra la partida anterior (si dejo una pregunta sin responder pierde una vida) y crea la nueva, todo en una transaccion.
+        $partidaId = $this->partidas->iniciarPartida($usuarioId);
         $recursos = $this->partidas->recursosUsuario($usuarioId);
-        if ($recursos['vidas'] <= 0) {
+        $_SESSION['vidas'] = $recursos['vidas'];
+        if ($partidaId === null) {
+            unset($_SESSION['partida_id']);
             $_SESSION['aviso_lobby'] = 'No tenés vidas disponibles. Recuperás una vida automáticamente cada ' . PartidaModel::MINUTOS_POR_VIDA . ' minutos.';
             \Redirect::to('/usuario/lobby');
         }
-        $_SESSION['vidas'] = $recursos['vidas'];
 
-        $this->partidas->cerrarEnCurso($usuarioId);
-        $_SESSION['partida_id'] = $this->partidas->crear($usuarioId);
-        $_SESSION['vidas'] = $recursos['vidas'];
+        $_SESSION['partida_id'] = $partidaId;
         $_SESSION['racha'] = 0;
-        unset($_SESSION['categoria_ruleta'], $_SESSION['categoria_sorteada']);
+        unset($_SESSION['categoria_ruleta'], $_SESSION['categoria_sorteada'], $_SESSION['resultado']);
 
         \Redirect::to('/partida/jugar');
     }
@@ -41,7 +43,7 @@ class PartidaController
     // GET /partida/jugar
     public function jugar()
     {
-        $usuarioId = $this->exigirLogin();
+        $usuarioId = \Acceso::exigirJugador();
         $this->ignorarPrecarga();
         $recursos = $this->partidas->recursosUsuario($usuarioId);
         if ($recursos['vidas'] <= 0) {
@@ -191,7 +193,7 @@ class PartidaController
     // POST /partida/estrategia: compra y activa una ayuda en la pregunta actual.
     public function estrategia()
     {
-        $usuarioId = $this->exigirLogin();
+        $usuarioId = \Acceso::exigirJugador();
         header('Content-Type: application/json; charset=utf-8');
         $partidaId = (int)($_SESSION['partida_id'] ?? 0);
         $pendiente = $partidaId ? $this->partidas->preguntaPendiente($partidaId) : null;
@@ -252,13 +254,17 @@ class PartidaController
     // POST /partida/seleccionarCategoria: confirma la categoria que sorteo el servidor (el cliente no puede elegirla).
     public function seleccionarCategoria()
     {
-        $usuarioId = $this->exigirLogin();
+        $usuarioId = \Acceso::exigirJugador();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             \Redirect::to('/partida/jugar');
         }
         $partidaId = (int)($_SESSION['partida_id'] ?? 0);
         if ($partidaId === 0 || !$this->partidas->estaEnCurso($partidaId, $usuarioId)) {
             \Redirect::to('/usuario/lobby');
+        }
+        // Con una pregunta pendiente no se guarda ninguna categoria: quedaria "sin usar" y la proxima ruleta se saltearia.
+        if ($this->partidas->preguntaPendiente($partidaId) !== null) {
+            \Redirect::to('/partida/jugar');
         }
         $sorteada = $this->categoriaSorteada($this->model->categoriasParaJugador($usuarioId));
         unset($_SESSION['categoria_sorteada']);
@@ -289,7 +295,7 @@ class PartidaController
     // POST /partida/responder
     public function responder()
     {
-        $usuarioId = $this->exigirLogin();
+        $usuarioId = \Acceso::exigirJugador();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             \Redirect::to('/partida/jugar');
@@ -380,13 +386,24 @@ class PartidaController
     // GET /partida/resultado
     public function resultado()
     {
-        $usuarioId = $this->exigirLogin();
+        $usuarioId = \Acceso::exigirJugador();
         $recursos = $this->partidas->recursosUsuario($usuarioId);
         $_SESSION['vidas'] = $recursos['vidas'];
 
         $resultado = $_SESSION['resultado'] ?? null;
         if ($resultado === null) {
             \Redirect::to('/usuario/lobby');
+        }
+
+        // Si la partida ya termino (sin vidas, tiempo agotado o cerrada), su pantalla final se muestra una sola vez:
+        // volver atras o reabrir la URL despues se rechaza y se sale de la partida.
+        if (!$this->partidas->estaEnCurso($resultado['partida_id'], $usuarioId)) {
+            if (!empty($resultado['final_vista'])) {
+                unset($_SESSION['resultado']);
+                $_SESSION['aviso_lobby'] = 'Esa partida ya terminó.';
+                \Redirect::to('/usuario/lobby');
+            }
+            $_SESSION['resultado']['final_vista'] = true;
         }
 
         $sinVidas = !$resultado['correcta'] && (int)($_SESSION['vidas'] ?? 0) <= 0;
@@ -451,13 +468,5 @@ class PartidaController
             http_response_code(204);
             exit;
         }
-    }
-
-    private function exigirLogin(): int
-    {
-        if (!isset($_SESSION['usuario_id'])) {
-            \Redirect::to('/usuario/login');
-        }
-        return (int)$_SESSION['usuario_id'];
     }
 }

@@ -187,6 +187,7 @@ class PreguntaModel
                 WHERE p.id = ? AND p.estado = 'activa'
                   AND EXISTS (SELECT 1 FROM partida_pregunta pp
                               WHERE pp.pregunta_id = p.id
+                                AND pp.correcta IS NOT NULL
                                 AND pp.partida_id IN (SELECT pa.id FROM partida pa WHERE pa.usuario_id = ?))
                   AND NOT EXISTS (SELECT 1 FROM reporte_pregunta r
                                   WHERE r.pregunta_id = p.id AND r.usuario_id = ? AND r.resuelto = 0)";

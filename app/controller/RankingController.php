@@ -18,9 +18,7 @@ class RankingController
     // GET /ranking/ver
     public function ver()
     {
-        if (!isset($_SESSION['usuario_id'])) {
-            \Redirect::to('/usuario/login');
-        }
+        \Acceso::exigirLogin();
 
         $periodo = RankingModel::periodoValido(\Request::get('periodo'));
         $periodos = [];
@@ -50,6 +48,9 @@ class RankingController
             'periodos' => $periodos,
             'periodoEtiqueta' => RankingModel::PERIODOS[$periodo]['etiqueta'],
             'esTotal' => $periodo === 'total',
+            'puedeJugar' => \Acceso::esJugador(),
+            'volverUrl' => \Acceso::inicioDelRol(),
+            'volverTexto' => \Acceso::esStaff() ? 'Volver al panel' : 'Volver al lobby',
         ]);
     }
 }

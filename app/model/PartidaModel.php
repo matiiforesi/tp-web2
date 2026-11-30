@@ -150,34 +150,80 @@ class PartidaModel
         );
     }
 
-    // Cierra partidas abiertas y devuelve true si el jugador dejo una pregunta sin responder.
-    public function cerrarEnCurso($usuarioId): bool
+    // Cierra las partidas abiertas del usuario (sin penalizar vidas).
+    public function cerrarEnCurso($usuarioId): void
     {
         $this->db->beginTransaction();
         try {
-            $perdidas = $this->db->execute(
-                "UPDATE partida_pregunta pp
-                 JOIN partida pa ON pa.id = pp.partida_id
-                 SET pp.correcta = 0
-                 WHERE pa.usuario_id = ? AND pa.estado = 'en_curso' AND pp.correcta IS NULL",
-                [$usuarioId]
-            );
-            $this->db->execute(
-                "DELETE FROM partida
-                 WHERE usuario_id = ? AND estado = 'en_curso'
-                   AND NOT EXISTS (SELECT 1 FROM partida_pregunta pp WHERE pp.partida_id = partida.id)",
-                [$usuarioId]
-            );
-            $this->db->execute(
-                "UPDATE partida SET estado = 'finalizada', fecha_fin = NOW()
-                 WHERE usuario_id = ? AND estado = 'en_curso'",
-                [$usuarioId]
-            );
+            $this->cerrarPartidasAbiertas($usuarioId);
             $this->db->commit();
         } catch (Throwable $e) {
             $this->db->rollBack();
             throw $e;
         }
+    }
+
+    /**
+     * Arranca una partida nueva en una sola transaccion. Se bloquea la fila del usuario para que dos "Jugar"
+     * simultaneos no creen dos partidas en curso. Si la partida anterior tenia una pregunta sin responder
+     * (se abandono), esa pregunta cuenta como incorrecta y cuesta una vida.
+     * Devuelve el id de la partida, o null si el jugador se quedo sin vidas.
+     */
+    public function iniciarPartida($usuarioId): ?int
+    {
+        $this->db->beginTransaction();
+        try {
+            $this->db->queryOne("SELECT id FROM usuario WHERE id = ? FOR UPDATE", [$usuarioId]);
+            if ($this->cerrarPartidasAbiertas($usuarioId)) {
+                $this->perderVida($usuarioId);
+            }
+            if ($this->recursosUsuario($usuarioId)['vidas'] <= 0) {
+                $this->db->commit();
+                return null;
+            }
+            $partidaId = $this->crear($usuarioId);
+            $this->db->commit();
+            return $partidaId;
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    // Descuenta una vida. El reloj de recuperacion solo arranca si el jugador tenia las vidas completas.
+    private function perderVida($usuarioId): void
+    {
+        $this->db->execute(
+            "UPDATE usuario SET vidas_actualizadas_en = NOW() WHERE id = ? AND vidas >= ?",
+            [$usuarioId, self::VIDAS_MAXIMAS]
+        );
+        $this->db->execute(
+            "UPDATE usuario SET vidas = GREATEST(vidas - 1, 0) WHERE id = ?",
+            [$usuarioId]
+        );
+    }
+
+    // Cierra las partidas abiertas del usuario (sin transaccion propia); true si habia una pregunta pendiente.
+    private function cerrarPartidasAbiertas($usuarioId): bool
+    {
+        $perdidas = $this->db->execute(
+            "UPDATE partida_pregunta pp
+             JOIN partida pa ON pa.id = pp.partida_id
+             SET pp.correcta = 0
+             WHERE pa.usuario_id = ? AND pa.estado = 'en_curso' AND pp.correcta IS NULL",
+            [$usuarioId]
+        );
+        $this->db->execute(
+            "DELETE FROM partida
+             WHERE usuario_id = ? AND estado = 'en_curso'
+               AND NOT EXISTS (SELECT 1 FROM partida_pregunta pp WHERE pp.partida_id = partida.id)",
+            [$usuarioId]
+        );
+        $this->db->execute(
+            "UPDATE partida SET estado = 'finalizada', fecha_fin = NOW()
+             WHERE usuario_id = ? AND estado = 'en_curso'",
+            [$usuarioId]
+        );
 
         return $perdidas > 0;
     }
@@ -215,14 +261,7 @@ class PartidaModel
             } elseif (!$protegerVida) {
                 // El reloj solo arranca al perder una vida con las vidas completas. Si ya estaba
                 // corriendo (porque el jugador ya habia perdido otra), se deja como esta.
-                $this->db->execute(
-                    "UPDATE usuario SET vidas_actualizadas_en = NOW() WHERE id = ? AND vidas >= ?",
-                    [$usuarioId, self::VIDAS_MAXIMAS]
-                );
-                $this->db->execute(
-                    "UPDATE usuario SET vidas = GREATEST(vidas - 1, 0) WHERE id = ?",
-                    [$usuarioId]
-                );
+                $this->perderVida($usuarioId);
             }
 
             $this->db->commit();

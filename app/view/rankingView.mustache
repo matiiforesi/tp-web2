@@ -43,8 +43,8 @@
         {{/hayJugadores}}
 
         <div class="acciones">
-            <a href="/partida/nueva" class="boton">▶ Jugar</a>
-            <a href="/usuario/lobby" class="boton boton-secundario">Volver al lobby</a>
+            {{#puedeJugar}}<a href="/partida/nueva" class="boton">▶ Jugar</a>{{/puedeJugar}}
+            <a href="{{volverUrl}}" class="boton boton-secundario">{{volverTexto}}</a>
         </div>
     </section>
 </main>

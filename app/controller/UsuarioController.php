@@ -5,6 +5,7 @@ namespace app\controller;
 use app\model\UsuarioModel;
 use app\model\VerificacionCuentaModel;
 use app\service\VerificacionCuentaService;
+use Acceso;
 use ImageUpload;
 use PDOException;
 use Redirect;
@@ -29,8 +30,8 @@ class UsuarioController
     // GET /usuario/login
     public function login()
     {
-        if (isset($_SESSION['usuario_id'])) {
-            Redirect::to('/usuario/lobby');
+        if (Acceso::estaLogueado()) {
+            Redirect::to(Acceso::inicioDelRol());
         }
 
         $this->render->renderiza('login', []);
@@ -79,28 +80,28 @@ class UsuarioController
         $_SESSION['usuario'] = $usuarioValido['usuario'];
         $_SESSION['rol_id'] = (int)$usuarioValido['rol_id'];
 
-        if ((int)$usuarioValido['rol_id'] === 3) {
-            Redirect::to('/admin/panel');
-        }
-        if ((int)$usuarioValido['rol_id'] === 2) {
-            Redirect::to('/pregunta/inicio');
-        }
-        Redirect::to('/usuario/lobby');
+        Redirect::to(Acceso::inicioDelRol());
     }
 
     // GET /usuario/lobby
     public function lobby()
     {
-        if (!isset($_SESSION['usuario_id'])) {
-            Redirect::to('/usuario/login');
+        // El navegador puede precargar el link "Volver al inicio" sin que el usuario lo toque: esa precarga no debe
+        // ejecutar nada (aqui se entrega el premio diario del ranking).
+        if (!Request::esNavegacion()) {
+            http_response_code(204);
+            exit;
         }
-
-        $usuarioId = (int)$_SESSION['usuario_id'];
+        $usuarioId = Acceso::exigirLogin();
+        // Editor y administrador no juegan: su pantalla de inicio es su panel.
+        if (Acceso::esStaff()) {
+            Redirect::to(Acceso::inicioDelRol());
+        }
         $recursos = $this->partidas->premiarRankingDiario($usuarioId);
 
         // Solo las páginas de partida detectan abandonos; abrir el lobby no termina el juego.
-        $aviso = $_SESSION['aviso_lobby'] ?? null;
-        unset($_SESSION['aviso_lobby']);
+        $aviso = $_SESSION['aviso_lobby'] ?? $_SESSION['aviso_acceso'] ?? null;
+        unset($_SESSION['aviso_lobby'], $_SESSION['aviso_acceso']);
         $exito = $_SESSION['exito_lobby'] ?? null;
         unset($_SESSION['exito_lobby']);
 
@@ -140,7 +141,11 @@ class UsuarioController
         $perfil['tieneFoto'] = !empty($perfil['foto_perfil']);
         $perfil['estadisticas'] = $this->model->getEstadisticasJuego((int)$_SESSION['usuario_id']);
 
-        $this->render->renderiza('perfil', ['perfil' => $perfil]);
+        $this->render->renderiza('perfil', [
+            'perfil' => $perfil,
+            'volverUrl' => Acceso::inicioDelRol(),
+            'volverTexto' => Acceso::esStaff() ? 'Volver al panel' : 'Volver al lobby',
+        ]);
     }
 
     // GET /usuario/foto

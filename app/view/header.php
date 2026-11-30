@@ -40,13 +40,16 @@
             <?php if (isset($_SESSION['usuario_id'])): ?>
                 <!-- si esta logueado -->
                 <span class="saludo">Hola, <?= htmlspecialchars($_SESSION['usuario']) ?></span>
-                <?php if (in_array((int)($_SESSION['rol_id'] ?? 0), [2, 3], true)): ?>
+                <?php if (Acceso::rol() === Acceso::EDITOR): ?>
                     <a href="/pregunta/inicio" class="boton">Panel editor</a>
                 <?php endif; ?>
-                <?php if ((int)($_SESSION['rol_id'] ?? 0) === 3): ?>
+                <?php if (Acceso::rol() === Acceso::ADMINISTRADOR): ?>
                     <a href="/admin/panel" class="boton">Panel admin</a>
                 <?php endif; ?>
-                <a href="/usuario/lobby" class="boton">Mesa principal</a>
+                <?php if (!Acceso::esStaff()): ?>
+                    <a href="/usuario/lobby" class="boton">Mesa principal</a>
+                <?php endif; ?>
+                <a href="/ranking/ver" class="boton">Ranking</a>
                 <a href="/usuario/logout" class="boton boton-secundario">Salir</a>
             <?php else: ?>
                 <!-- si no esta logueado -->

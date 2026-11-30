@@ -4,6 +4,7 @@ namespace app\controller;
 
 use app\model\PreguntaModel;
 use Request;
+use Acceso;
 use Redirect;
 
 class PreguntaController
@@ -13,7 +14,7 @@ class PreguntaController
     // POST /pregunta/guardar: sugerencia de pregunta desde el lobby (queda pendiente de revision).
     public function guardar()
     {
-        $usuarioId = $this->exigirLogin();
+        $usuarioId = Acceso::exigirJugador();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') Redirect::to('/usuario/lobby');
         $enunciado = trim((string)Request::post('enunciado', ''));
         $categoria = (int)Request::post('categoria_id', 0);
@@ -31,41 +32,31 @@ class PreguntaController
             $opciones[] = ['texto' => $texto, 'es_correcta' => $indice === $indiceCorrecto ? 1 : 0];
         }
         $this->model->crearPropuesta($usuarioId, $categoria, $enunciado, $opciones);
-        if (in_array((int)($_SESSION['rol_id'] ?? 0), [2, 3], true)) Redirect::to('/pregunta/inicio');
         $_SESSION['exito_lobby'] = 'Tu pregunta quedó pendiente de revisión.';
         Redirect::to('/usuario/lobby');
     }
 
     public function reportar()
     {
-        $usuarioId = $this->exigirLogin();
-        $esAjax = Request::post('ajax', '') === '1';
+        $usuarioId = Acceso::exigirJugador();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') Redirect::to('/partida/jugar');
         $preguntaId = (int)Request::post('pregunta_id', 0);
         $motivo = trim((string)Request::post('motivo', ''));
-        $detalle = trim((string)Request::post('detalle', ''));
-        if ($detalle !== '') {
-            $motivo = $motivo === '' ? $detalle : $motivo . ': ' . $detalle;
-        }
         $guardado = $preguntaId > 0 && $motivo !== '' && mb_strlen($motivo) <= 255
             && $this->model->guardarReporte($preguntaId, $usuarioId, $motivo) === 1;
         $mensaje = $guardado
             ? 'Gracias. El reporte quedó pendiente de revisión.'
-            : 'No se pudo enviar el reporte: indicá el motivo (hasta 255 caracteres) y recordá que no podés reportar dos veces la misma pregunta.';
+            : 'No se pudo enviar el reporte: indicá el motivo (hasta 255 caracteres). Solo podés reportar preguntas que ya respondiste y no podés reportar dos veces la misma.';
 
-        if ($esAjax) {
-            header('Content-Type: application/json; charset=utf-8');
-            if (!$guardado) http_response_code(422);
-            echo json_encode(['ok' => $guardado, 'mensaje' => $mensaje]);
-            return;
-        }
         $_SESSION['aviso_reporte'] = $mensaje;
+        // Tras reportar se vuelve a mostrar el resultado, aunque sea la pantalla final de una partida terminada.
+        unset($_SESSION['resultado']['final_vista']);
         Redirect::to('/partida/resultado');
     }
 
     public function inicio()
     {
-        $this->exigirModerador();
+        Acceso::exigirRol(Acceso::EDITOR);
         $resumen = $this->model->resumenModeracion();
         $this->render->renderiza('editorInicio', array_merge($resumen, [
             'preguntas' => $this->model->pendientes(),
@@ -73,12 +64,13 @@ class PreguntaController
             'reportes' => $this->model->reportesPendientes(),
             'hayReportes' => $resumen['cantidadReportes'] > 0,
             'nombreEditor' => $_SESSION['usuario'] ?? 'Editor',
+            'aviso' => $this->tomarFlash('aviso_acceso'),
         ]));
     }
 
     public function moderar()
     {
-        $this->exigirModerador();
+        Acceso::exigirRol(Acceso::EDITOR);
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $this->model->moderar((int)Request::post('id', 0), (string)Request::post('accion', ''), trim((string)Request::post('enunciado', '')));
         }
@@ -87,7 +79,7 @@ class PreguntaController
 
     public function moderarReporte()
     {
-        $this->exigirModerador();
+        Acceso::exigirRol(Acceso::EDITOR);
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $this->model->moderarReporte((int)Request::post('id', 0), (string)Request::post('accion', ''));
         }
@@ -99,7 +91,7 @@ class PreguntaController
 
     public function listado()
     {
-        $this->exigirModerador();
+        Acceso::exigirRol(Acceso::EDITOR);
         $texto = trim((string)Request::get('q', ''));
         $categoriaId = (int)Request::get('categoria', 0);
         $estado = (string)Request::get('estado', '');
@@ -155,13 +147,13 @@ class PreguntaController
 
     public function nueva()
     {
-        $this->exigirModerador();
+        Acceso::exigirRol(Acceso::EDITOR);
         $this->mostrarFormulario(['id' => 0, 'categoria_id' => 0, 'enunciado' => '', 'estado' => 'activa', 'opciones' => []], null, '/pregunta/listado');
     }
 
     public function editar()
     {
-        $this->exigirModerador();
+        Acceso::exigirRol(Acceso::EDITOR);
         $pregunta = $this->model->preguntaParaEditar((int)Request::get('id', 0));
         if ($pregunta === null) {
             $_SESSION['aviso_editor'] = 'La pregunta no existe.';
@@ -172,7 +164,7 @@ class PreguntaController
 
     public function guardarEditor()
     {
-        $editorId = $this->exigirModerador();
+        $editorId = Acceso::exigirRol(Acceso::EDITOR);
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') Redirect::to('/pregunta/listado');
 
         $id = (int)Request::post('id', 0);
@@ -252,7 +244,7 @@ class PreguntaController
 
     public function cambiarEstado()
     {
-        $this->exigirModerador();
+        Acceso::exigirRol(Acceso::EDITOR);
         $volver = $this->volverSeguro((string)Request::post('volver', ''));
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id = (int)Request::post('id', 0);
@@ -321,21 +313,5 @@ class PreguntaController
         $valor = $_SESSION[$clave] ?? null;
         unset($_SESSION[$clave]);
         return $valor;
-    }
-
-    private function exigirLogin(): int
-    {
-        if (!isset($_SESSION['usuario_id'])) Redirect::to('/usuario/login');
-        return (int)$_SESSION['usuario_id'];
-    }
-
-    private function exigirModerador(): int
-    {
-        $usuarioId = $this->exigirLogin();
-        if (!in_array((int)($_SESSION['rol_id'] ?? 0), [2, 3], true)) {
-            $_SESSION['aviso_lobby'] = 'No tenés permisos para moderar preguntas.';
-            Redirect::to('/usuario/lobby');
-        }
-        return $usuarioId;
     }
 }

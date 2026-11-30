@@ -13,8 +13,8 @@ class HomeController
 
     public function show()
     {
-        if (isset($_SESSION['usuario_id'])) {
-            \Redirect::to('/usuario/lobby');
+        if (\Acceso::estaLogueado()) {
+            \Redirect::to(\Acceso::inicioDelRol());
         }
 
         $data = [
