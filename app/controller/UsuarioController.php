@@ -399,7 +399,7 @@ class UsuarioController
             'hayErrores' => !empty($errores),
             'datos' => $datos,
             'sexos' => $sexos,
-            'fechaMaximaNacimiento' => (new \DateTimeImmutable('today'))->modify('-18 years')->format('Y-m-d'),
+            'fechaMaximaNacimiento' => (new \DateTimeImmutable('today'))->modify('-13 years')->format('Y-m-d'),
             'fechaMinimaNacimiento' => (new \DateTimeImmutable('today'))->modify('-120 years')->format('Y-m-d'),
         ]);
     }

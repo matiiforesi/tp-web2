@@ -34,9 +34,9 @@ class UsuarioModel
             && $fechaNacimiento->format('Y-m-d') === $d['fecha_nacimiento'];
         $hoy = new \DateTimeImmutable('today');
         $fechaMinima = $hoy->modify('-120 years');
-        $fechaMaxima = $hoy->modify('-18 years');
+        $fechaMaxima = $hoy->modify('-13 years');
         if (!$fechaValida || $fechaNacimiento < $fechaMinima || $fechaNacimiento > $fechaMaxima) {
-            $errores[] = 'La fecha de nacimiento no es válida o debés tener al menos 18 años.';
+            $errores[] = 'La fecha de nacimiento no es válida o debés tener al menos 13 años.';
         }
 
         if (!array_key_exists($d['sexo'], self::SEXOS)) {
